@@ -8,6 +8,7 @@ echo "Starting backend..."
 bash scripts/start_backend.sh > logs/backend.log 2>&1 &
 BACKEND_PID=$!
 echo "Backend PID: $BACKEND_PID"
+printf '%s\n' "$BACKEND_PID" > logs/pids
 
 echo "Waiting for backend to be ready..."
 for i in $(seq 1 20); do
@@ -22,6 +23,7 @@ echo "Starting frontend..."
 bash scripts/start_frontend.sh > logs/frontend.log 2>&1 &
 FRONTEND_PID=$!
 echo "Frontend PID: $FRONTEND_PID"
+printf '%s\n' "$FRONTEND_PID" >> logs/pids
 
 echo ""
 echo "Context Visualizer running:"
