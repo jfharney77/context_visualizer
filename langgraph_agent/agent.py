@@ -15,9 +15,21 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning, module="langgraph")
+warnings.filterwarnings("ignore", message=".*create_react_agent.*")
+warnings.filterwarnings("ignore", message=".*allowed_objects.*")
+
 from dotenv import load_dotenv
 from langchain_ollama import ChatOllama
-from langgraph.prebuilt import create_react_agent
+
+try:
+    from langchain.agents import create_react_agent as _cra  # noqa: F401
+    # LangGraph 1.0 moved it; use the new prebuilt shim
+    from langgraph.prebuilt import create_react_agent
+except ImportError:
+    from langgraph.prebuilt import create_react_agent
 
 from tools import get_weather
 
