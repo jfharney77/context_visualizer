@@ -1,13 +1,12 @@
 import Segment from "./Segment.jsx";
 
-const TOTAL = 200_000;
-
 export default function ContextBar({
   segments,
   availableTokens,
   hoveredId,
   onHover,
   liveTokenCount,
+  total = 200_000,
 }) {
   const liveAvailable = Math.max(0, availableTokens - (liveTokenCount || 0));
   const isOverflow = liveTokenCount > availableTokens;
@@ -27,7 +26,7 @@ export default function ContextBar({
         <Segment
           key={seg.id}
           segment={seg}
-          total={TOTAL}
+          total={total}
           onHover={onHover}
           isHovered={hoveredId === seg.id}
         />
@@ -37,7 +36,7 @@ export default function ContextBar({
       {liveAvailable > 0 && (
         <div
           style={{
-            flex: `0 0 ${(liveAvailable / TOTAL) * 100}%`,
+            flex: `0 0 ${(liveAvailable / total) * 100}%`,
             backgroundColor: "#e8e8e8",
             height: "100%",
           }}
@@ -56,7 +55,7 @@ export default function ContextBar({
             is_estimated: false,
             file_path: null,
           }}
-          total={TOTAL}
+          total={total}
           onHover={onHover}
           isHovered={hoveredId === "__live__"}
           isLive

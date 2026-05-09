@@ -1,6 +1,4 @@
-const TOTAL = 200_000;
-
-export default function Legend({ segments, availableTokens, liveTokenCount, onHover, hoveredId }) {
+export default function Legend({ segments, availableTokens, liveTokenCount, onHover, hoveredId, total = 200_000 }) {
   const allItems = [
     ...segments,
     {
@@ -24,7 +22,7 @@ export default function Legend({ segments, availableTokens, liveTokenCount, onHo
   return (
     <div style={{ marginTop: 16 }}>
       {allItems.map((item) => {
-        const pct = ((item.token_count / TOTAL) * 100).toFixed(1);
+        const pct = ((item.token_count / total) * 100).toFixed(1);
         return (
           <div
             key={item.id}

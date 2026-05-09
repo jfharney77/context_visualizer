@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from .parsers.claude_parser import parse_claude_context, project_path_to_hash
+from .parsers.langgraph_parser import parse_langgraph_context
 from .parsers.windsurf_parser import parse_windsurf_context
 from .token_counter import count_tokens
 
@@ -58,6 +59,18 @@ async def claude_context(path: str = Query(...)):
 async def windsurf_context(path: str = Query(...)):
     _validate_path(path)
     return await parse_windsurf_context(path)
+
+
+@app.get("/api/langgraph/context")
+async def langgraph_context(
+    state_file: str = Query(...),
+    ollama_base_url: str = Query("http://localhost:11434"),
+):
+    if not os.path.isabs(state_file):
+        raise HTTPException(400, "state_file must be an absolute path")
+    if not os.path.isfile(state_file):
+        raise HTTPException(404, f"File not found: {state_file}")
+    return await parse_langgraph_context(state_file, ollama_base_url)
 
 
 class CountRequest(BaseModel):

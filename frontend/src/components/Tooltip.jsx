@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 const TOOLTIP_WIDTH = 260;
 
-export default function Tooltip({ segment, anchorRect }) {
+export default function Tooltip({ segment, anchorRect, total = 200_000 }) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ top: 0, left: 0 });
 
@@ -19,7 +19,7 @@ export default function Tooltip({ segment, anchorRect }) {
 
   if (!segment || !anchorRect) return null;
 
-  const pct = ((segment.token_count / 200000) * 100).toFixed(2);
+  const pct = ((segment.token_count / total) * 100).toFixed(2);
 
   return (
     <div
@@ -61,15 +61,29 @@ export default function Tooltip({ segment, anchorRect }) {
         <div style={{ color: "#f4845f", marginTop: 2 }}>⚠ estimated</div>
       )}
       {segment.file_path && (
+        <div style={{ marginTop: 4, fontSize: 11, color: "#aaa", wordBreak: "break-all" }}>
+          {segment.file_path}
+        </div>
+      )}
+      {segment.preview && (
         <div
           style={{
-            marginTop: 4,
+            marginTop: 6,
+            padding: "4px 6px",
+            background: "#2a2a2a",
+            borderRadius: 3,
             fontSize: 11,
-            color: "#aaa",
+            color: "#bbb",
+            fontFamily: "monospace",
+            whiteSpace: "pre-wrap",
             wordBreak: "break-all",
+            maxHeight: 80,
+            overflow: "hidden",
           }}
         >
-          {segment.file_path}
+          {segment.preview.length > 200
+            ? segment.preview.slice(0, 200) + "…"
+            : segment.preview}
         </div>
       )}
     </div>

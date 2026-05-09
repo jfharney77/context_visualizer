@@ -23,3 +23,9 @@ export const countTokens = (text) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
   });
+
+export const fetchLangGraphContext = (stateFile, ollamaBaseUrl) => {
+  const params = new URLSearchParams({ state_file: stateFile });
+  if (ollamaBaseUrl) params.set("ollama_base_url", ollamaBaseUrl);
+  return request(`${BASE}/langgraph/context?${params}`);
+};
