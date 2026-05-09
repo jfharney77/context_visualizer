@@ -9,11 +9,9 @@ Usage:
 """
 
 import hashlib
-import json
 import os
 import random
 import warnings
-from datetime import datetime
 from pathlib import Path
 
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="langgraph")
@@ -26,19 +24,13 @@ from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
 from langgraph.prebuilt import create_react_agent
 
+from cv_export import export_state
 from tools import get_weather  # reuse existing weather tool
 
 load_dotenv(Path(__file__).parent / ".env")
 
 MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-CONTEXT_WINDOWS = {
-    "qwen2.5": 32_768,
-    "llama3.2": 131_072,
-    "llama3.1": 131_072,
-    "mistral": 32_768,
-}
-
 STATE_FILE = Path(__file__).parent / "state_complex.json"
 
 CITIES = ["Paris", "Tokyo", "New York", "London", "Sydney", "Singapore"]
@@ -327,19 +319,6 @@ def get_travel_advisory(city: str) -> str:
 
 # ── Agent setup ───────────────────────────────────────────────────────────────
 
-def serialize_message(msg) -> dict:
-    content = msg.content if isinstance(msg.content, str) else (
-        " ".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in msg.content)
-        if isinstance(msg.content, list) else str(msg.content)
-    )
-    entry = {"role": msg.type, "content": content}
-    if hasattr(msg, "tool_calls") and msg.tool_calls:
-        entry["tool_calls"] = [{"name": tc["name"], "args": tc["args"]} for tc in msg.tool_calls]
-    if hasattr(msg, "name") and msg.name:
-        entry["tool_name"] = msg.name
-    return entry
-
-
 def main():
     print(f"Model  : {MODEL}")
     print(f"Ollama : {OLLAMA_BASE_URL}")
@@ -375,19 +354,14 @@ def main():
     )
     print(f"\nDone — {len(messages)} messages, {tool_calls} tool calls")
 
-    # Export state
-    state = {
-        "model": MODEL,
-        "context_window_tokens": CONTEXT_WINDOWS.get(MODEL, 32_768),
-        "timestamp": datetime.now().isoformat(),
-        "query": task,
-        "cities": CITIES,
-        "messages": [serialize_message(m) for m in messages],
-        "tools": ["get_weather", "get_city_info", "get_news_digest", "get_travel_advisory"],
-    }
-    STATE_FILE.write_text(json.dumps(state, indent=2))
-    print(f"State  → {STATE_FILE}")
-    print(f"\nLoad in the visualizer:\n  {STATE_FILE}")
+    export_state(
+        messages,
+        model=MODEL,
+        output=STATE_FILE,
+        tools=["get_weather", "get_city_info", "get_news_digest", "get_travel_advisory"],
+        extra={"cities": CITIES, "query": task},
+    )
+    print(f"\nLoad in the visualizer:\n  {STATE_FILE.resolve()}")
 
 
 if __name__ == "__main__":
