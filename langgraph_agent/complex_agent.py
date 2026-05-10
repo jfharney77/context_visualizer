@@ -9,9 +9,9 @@ Usage:
 """
 
 import hashlib
-import os
 import random
 import warnings
+from datetime import datetime
 from pathlib import Path
 
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="langgraph")
@@ -19,18 +19,13 @@ warnings.filterwarnings("ignore", message=".*create_react_agent.*")
 warnings.filterwarnings("ignore", message=".*allowed_objects.*")
 
 import requests
-from dotenv import load_dotenv
 from langchain_core.tools import tool
-from langchain_ollama import ChatOllama
 from langgraph.prebuilt import create_react_agent
 
-from cv_export import export_state
+from cv_export import CONTEXT_WINDOWS, stream_and_export
+from llm import MODEL, PROVIDER, build_llm
 from tools import get_weather  # reuse existing weather tool
 
-load_dotenv(Path(__file__).parent / ".env")
-
-MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5")
-OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 STATE_FILE = Path(__file__).parent / "state_complex.json"
 
 CITIES = ["Paris", "Tokyo", "New York", "London", "Sydney", "Singapore"]
@@ -320,14 +315,14 @@ def get_travel_advisory(city: str) -> str:
 # ── Agent setup ───────────────────────────────────────────────────────────────
 
 def main():
-    print(f"Model  : {MODEL}")
-    print(f"Ollama : {OLLAMA_BASE_URL}")
-    print(f"Cities : {', '.join(CITIES)}")
-    print(f"Tools  : get_weather, get_city_info, get_news_digest, get_travel_advisory")
-    print(f"Target : ~16,000 tokens (~50% of {CONTEXT_WINDOWS.get(MODEL, 32768):,})\n")
+    print(f"Provider : {PROVIDER}")
+    print(f"Model    : {MODEL}")
+    print(f"Cities   : {', '.join(CITIES)}")
+    print(f"Tools    : get_weather, get_city_info, get_news_digest, get_travel_advisory")
+    print(f"Target   : ~16,000 tokens (~50% of {CONTEXT_WINDOWS.get(MODEL, 32768):,})\n")
     print("Running agent (this will take a few minutes)...\n")
 
-    llm = ChatOllama(model=MODEL, base_url=OLLAMA_BASE_URL)
+    llm = build_llm()
     tools = [get_weather, get_city_info, get_news_digest, get_travel_advisory]
     agent = create_react_agent(llm, tools)
 
@@ -338,12 +333,14 @@ def main():
         "then write the full comparative report."
     )
 
-    result = agent.invoke({
-        "messages": [
-            ("system", SYSTEM_PROMPT),
-            ("user", task),
-        ]
-    })
+    result = stream_and_export(
+        agent,
+        {"messages": [("system", SYSTEM_PROMPT), ("user", task)]},
+        model=MODEL,
+        output=STATE_FILE,
+        tools=["get_weather", "get_city_info", "get_news_digest", "get_travel_advisory"],
+        extra={"cities": CITIES, "query": task},
+    )
 
     messages = result["messages"]
 
@@ -353,14 +350,6 @@ def main():
         if hasattr(m, "tool_calls") and m.tool_calls
     )
     print(f"\nDone — {len(messages)} messages, {tool_calls} tool calls")
-
-    export_state(
-        messages,
-        model=MODEL,
-        output=STATE_FILE,
-        tools=["get_weather", "get_city_info", "get_news_digest", "get_travel_advisory"],
-        extra={"cities": CITIES, "query": task},
-    )
     print(f"\nLoad in the visualizer:\n  {STATE_FILE.resolve()}")
 
 

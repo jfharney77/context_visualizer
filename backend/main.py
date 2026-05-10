@@ -1,3 +1,5 @@
+import asyncio
+import json
 import logging
 import os
 from pathlib import Path
@@ -9,9 +11,11 @@ load_dotenv(Path(__file__).parent / ".env")
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from .parsers.claude_parser import parse_claude_context, project_path_to_hash
+from .parsers.langfuse_parser import list_traces, parse_trace_context
 from .parsers.langgraph_parser import parse_langgraph_context
 from .parsers.windsurf_parser import parse_windsurf_context
 from .token_counter import count_tokens
@@ -71,6 +75,74 @@ async def langgraph_context(
     if not os.path.isfile(state_file):
         raise HTTPException(404, f"File not found: {state_file}")
     return await parse_langgraph_context(state_file, ollama_base_url)
+
+
+@app.get("/api/langgraph/watch")
+async def langgraph_watch(
+    state_file: str = Query(...),
+    ollama_base_url: str = Query("http://localhost:11434"),
+):
+    """SSE endpoint — streams context updates as the agent writes state.json.
+
+    Emits one event per file change. Closes automatically when the agent
+    finishes (streaming=false in the JSON) or the client disconnects.
+    """
+    if not os.path.isabs(state_file):
+        raise HTTPException(400, "state_file must be an absolute path")
+
+    async def event_stream():
+        path = Path(state_file)
+        last_mtime = 0.0
+        try:
+            while True:
+                await asyncio.sleep(0.5)
+                if not path.exists():
+                    continue
+                mtime = path.stat().st_mtime
+                if mtime == last_mtime:
+                    continue
+                last_mtime = mtime
+                try:
+                    raw = json.loads(path.read_text())
+                except (json.JSONDecodeError, OSError):
+                    continue  # file mid-write; retry next tick
+                try:
+                    data = await parse_langgraph_context(state_file, ollama_base_url)
+                    yield f"data: {json.dumps(data)}\n\n"
+                except Exception as e:
+                    yield f"data: {json.dumps({'error': str(e)})}\n\n"
+                    return
+                if not raw.get("streaming", False):
+                    return  # agent finished; close the stream
+        except asyncio.CancelledError:
+            pass  # client disconnected
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/api/langfuse/traces")
+async def langfuse_traces(limit: int = Query(20, ge=1, le=100)):
+    try:
+        traces = await list_traces(limit)
+        return {"traces": traces}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"Langfuse error: {e}")
+
+
+@app.get("/api/langfuse/trace/{trace_id}")
+async def langfuse_trace(trace_id: str):
+    try:
+        return await parse_trace_context(trace_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"Langfuse error: {e}")
 
 
 class CountRequest(BaseModel):

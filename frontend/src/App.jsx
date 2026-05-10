@@ -2,8 +2,11 @@ import { useEffect, useState } from "react";
 import {
   fetchClaudeContext,
   fetchLangGraphContext,
+  fetchLangfuseTrace,
+  fetchLangfuseTraces,
   fetchProjects,
   fetchWindsurfContext,
+  watchLangGraph,
 } from "./api.js";
 import ContextBar from "./components/ContextBar.jsx";
 import Legend from "./components/Legend.jsx";
@@ -31,6 +34,8 @@ export default function App() {
   const [lgError, setLgError] = useState(null);
   const [lgHovered, setLgHovered] = useState(null);
   const [lgTooltipAnchor, setLgTooltipAnchor] = useState(null);
+  const [lgWatching, setLgWatching] = useState(false);
+  const [lgWatchStop, setLgWatchStop] = useState(null);
 
   useEffect(() => {
     fetchProjects()
@@ -69,8 +74,14 @@ export default function App() {
   };
 
   // ── LangGraph load ────────────────────────────────────────────────────────
+  const stopWatch = () => {
+    if (lgWatchStop) { lgWatchStop(); setLgWatchStop(null); }
+    setLgWatching(false);
+  };
+
   const loadLangGraph = async () => {
     if (!lgStatePath.trim()) return;
+    stopWatch();
     setLgLoading(true);
     setLgError(null);
     setLgData(null);
@@ -84,9 +95,81 @@ export default function App() {
     }
   };
 
+  const startWatch = () => {
+    if (!lgStatePath.trim()) return;
+    stopWatch();
+    setLgData(null);
+    setLgError(null);
+    setLgWatching(true);
+    const stop = watchLangGraph(
+      lgStatePath.trim(),
+      lgOllamaUrl.trim(),
+      (data) => setLgData(data),
+      (err) => {
+        setLgWatching(false);
+        setLgWatchStop(null);
+        if (err) setLgError(typeof err === "string" ? err : "Watch failed");
+      },
+    );
+    setLgWatchStop(() => stop);
+  };
+
+  // Clean up SSE on unmount
+  useEffect(() => {
+    return () => { lgWatchStop?.(); };
+  }, [lgWatchStop]);
+
   const onLgHover = (segment, rect) => {
     setLgHovered(segment);
     setLgTooltipAnchor(rect);
+  };
+
+  // ── Langfuse ──────────────────────────────────────────────────────────────
+  const [lfTraces, setLfTraces] = useState(null);
+  const [lfTracesLoading, setLfTracesLoading] = useState(false);
+  const [lfTracesError, setLfTracesError] = useState(null);
+  const [lfSelectedId, setLfSelectedId] = useState(null);
+  const [lfData, setLfData] = useState(null);
+  const [lfTraceLoading, setLfTraceLoading] = useState(false);
+  const [lfTraceError, setLfTraceError] = useState(null);
+  const [lfHovered, setLfHovered] = useState(null);
+  const [lfTooltipAnchor, setLfTooltipAnchor] = useState(null);
+
+  const loadLfTraces = async () => {
+    setLfTracesLoading(true);
+    setLfTracesError(null);
+    setLfTraces(null);
+    setLfSelectedId(null);
+    setLfData(null);
+    try {
+      const d = await fetchLangfuseTraces();
+      setLfTraces(d.traces || []);
+    } catch (e) {
+      setLfTracesError(e.message);
+    } finally {
+      setLfTracesLoading(false);
+    }
+  };
+
+  const selectLfTrace = async (id) => {
+    if (lfSelectedId === id) return;
+    setLfSelectedId(id);
+    setLfData(null);
+    setLfTraceError(null);
+    setLfTraceLoading(true);
+    try {
+      const d = await fetchLangfuseTrace(id);
+      setLfData(d);
+    } catch (e) {
+      setLfTraceError(e.message);
+    } finally {
+      setLfTraceLoading(false);
+    }
+  };
+
+  const onLfHover = (segment, rect) => {
+    setLfHovered(segment);
+    setLfTooltipAnchor(rect);
   };
 
   const activeData = activeTab === "claude" ? claudeData : windsurfData;
@@ -188,8 +271,11 @@ export default function App() {
             placeholder="/absolute/path/to/langgraph_agent/state.json"
             style={inputStyle}
           />
-          <ActionButton onClick={loadLangGraph} disabled={lgLoading || !lgStatePath.trim()}>
+          <ActionButton onClick={loadLangGraph} disabled={lgLoading || lgWatching || !lgStatePath.trim()}>
             {lgLoading ? "Loading…" : "Load"}
+          </ActionButton>
+          <ActionButton onClick={startWatch} disabled={lgWatching || lgLoading || !lgStatePath.trim()} variant="secondary">
+            {lgWatching ? "Watching…" : "Watch live"}
           </ActionButton>
         </div>
 
@@ -212,11 +298,23 @@ export default function App() {
 
         {lgData && (
           <>
-            <div style={{ marginBottom: 10, fontSize: 13, color: "#555" }}>
-              <strong>{lgData.model}</strong> · {lgData.context_window_tokens.toLocaleString()} token context window
-              {lgData.timestamp && (
-                <span style={{ marginLeft: 12, color: "#aaa", fontSize: 11 }}>
-                  {new Date(lgData.timestamp).toLocaleString()}
+            <div style={{ marginBottom: 10, fontSize: 13, color: "#555", display: "flex", alignItems: "center", gap: 10 }}>
+              <span>
+                <strong>{lgData.model}</strong> · {lgData.context_window_tokens.toLocaleString()} token context window
+                {lgData.timestamp && (
+                  <span style={{ marginLeft: 12, color: "#aaa", fontSize: 11 }}>
+                    {new Date(lgData.timestamp).toLocaleString()}
+                  </span>
+                )}
+              </span>
+              {lgData.streaming && (
+                <span style={{ color: "#f4845f", fontSize: 11, fontWeight: 700, border: "1px solid #f4845f", borderRadius: 3, padding: "2px 7px", letterSpacing: "0.05em" }}>
+                  ● LIVE
+                </span>
+              )}
+              {lgWatching && !lgData.streaming && (
+                <span style={{ color: "#6abf69", fontSize: 11, fontWeight: 700, border: "1px solid #6abf69", borderRadius: 3, padding: "2px 7px" }}>
+                  ✓ done
                 </span>
               )}
             </div>
@@ -242,11 +340,105 @@ export default function App() {
         )}
       </div>
 
+      {/* ── Section 3: Langfuse Traces ───────────────────────────────────── */}
+      <div style={{ borderTop: "1px solid #e0e0e0", marginTop: 40, paddingTop: 32 }}>
+        <SectionHeader>Langfuse Traces</SectionHeader>
+        <p style={{ margin: "0 0 14px", fontSize: 12, color: "#888" }}>
+          Visualize context window usage for any traced run. Requires{" "}
+          <code>LANGFUSE_HOST</code>, <code>LANGFUSE_PUBLIC_KEY</code>, and{" "}
+          <code>LANGFUSE_SECRET_KEY</code> in <code>backend/.env</code>.
+        </p>
+
+        <div style={{ marginBottom: 16 }}>
+          <ActionButton onClick={loadLfTraces} disabled={lfTracesLoading}>
+            {lfTracesLoading ? "Loading…" : lfTraces ? "Refresh" : "Load traces"}
+          </ActionButton>
+        </div>
+
+        {lfTracesError && <ErrorBanner>{lfTracesError}</ErrorBanner>}
+
+        {lfTraces && (
+          <div style={{ display: "flex", gap: 20, alignItems: "flex-start" }}>
+            {/* Trace list */}
+            <div style={{ width: 300, flexShrink: 0 }}>
+              {lfTraces.length === 0 ? (
+                <p style={{ fontSize: 12, color: "#aaa" }}>No traces found.</p>
+              ) : (
+                <div style={{ border: "1px solid #e0e0e0", borderRadius: 6, overflow: "hidden" }}>
+                  {lfTraces.map((t, i) => (
+                    <div
+                      key={t.id}
+                      onClick={() => selectLfTrace(t.id)}
+                      style={{
+                        padding: "10px 14px",
+                        cursor: "pointer",
+                        background: lfSelectedId === t.id ? "#eef4fb" : i % 2 === 0 ? "#fff" : "#fafafa",
+                        borderLeft: lfSelectedId === t.id ? "3px solid #4f86c6" : "3px solid transparent",
+                        borderBottom: i < lfTraces.length - 1 ? "1px solid #eee" : "none",
+                      }}
+                    >
+                      <div style={{ fontSize: 13, fontWeight: 600, color: "#333", marginBottom: 2 }}>
+                        {t.name}
+                      </div>
+                      <div style={{ fontSize: 11, color: "#999", display: "flex", gap: 10 }}>
+                        <span>{t.timestamp ? _timeAgo(t.timestamp) : "—"}</span>
+                        {t.latency != null && (
+                          <span>{(t.latency / 1000).toFixed(1)}s</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Context bar for selected trace */}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              {lfTraceLoading && (
+                <p style={{ fontSize: 13, color: "#888" }}>Loading trace…</p>
+              )}
+              {lfTraceError && <ErrorBanner>{lfTraceError}</ErrorBanner>}
+              {lfData && !lfTraceLoading && (
+                <>
+                  <div style={{ marginBottom: 10, fontSize: 13, color: "#555" }}>
+                    <strong>{lfData.trace_name}</strong>
+                    <span style={{ marginLeft: 10, color: "#888" }}>{lfData.model}</span>
+                    <span style={{ marginLeft: 10, color: "#aaa", fontSize: 11 }}>
+                      {lfData.context_window_tokens.toLocaleString()} token window
+                    </span>
+                  </div>
+                  {lfData.warning && <WarnBanner>{lfData.warning}</WarnBanner>}
+                  <ContextBar
+                    segments={lfData.segments}
+                    availableTokens={lfData.available_tokens}
+                    total={lfData.context_window_tokens}
+                    hoveredId={lfHovered?.id}
+                    onHover={onLfHover}
+                    liveTokenCount={0}
+                  />
+                  <StatsRow data={lfData} liveTokenCount={0} />
+                  <Legend
+                    segments={lfData.segments}
+                    availableTokens={lfData.available_tokens}
+                    total={lfData.context_window_tokens}
+                    liveTokenCount={0}
+                    onHover={onLfHover}
+                    hoveredId={lfHovered?.id}
+                  />
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
       <Tooltip
-        segment={hoveredSegment || lgHovered}
-        anchorRect={tooltipAnchor || lgTooltipAnchor}
+        segment={hoveredSegment || lgHovered || lfHovered}
+        anchorRect={tooltipAnchor || lgTooltipAnchor || lfTooltipAnchor}
         total={
-          hoveredSegment
+          lfHovered
+            ? lfData?.context_window_tokens ?? 200_000
+            : hoveredSegment
             ? activeData?.context_window_tokens ?? 200_000
             : lgData?.context_window_tokens ?? 200_000
         }
@@ -307,12 +499,23 @@ function WarnBanner({ children }) {
   );
 }
 
-function ActionButton({ children, onClick, disabled }) {
+function ActionButton({ children, onClick, disabled, variant = "primary" }) {
+  const secondary = variant === "secondary";
   return (
     <button
       onClick={onClick}
       disabled={disabled}
-      style={{ padding: "8px 20px", background: "#4f86c6", color: "#fff", border: "none", borderRadius: 6, fontSize: 13, fontWeight: 600, opacity: disabled ? 0.6 : 1 }}
+      style={{
+        padding: "8px 20px",
+        background: secondary ? "transparent" : "#4f86c6",
+        color: secondary ? "#4f86c6" : "#fff",
+        border: secondary ? "1px solid #4f86c6" : "none",
+        borderRadius: 6,
+        fontSize: 13,
+        fontWeight: 600,
+        opacity: disabled ? 0.5 : 1,
+        cursor: disabled ? "not-allowed" : "pointer",
+      }}
     >
       {children}
     </button>
@@ -339,6 +542,14 @@ function TabButton({ children, active, disabled, onClick }) {
       {children}
     </button>
   );
+}
+
+function _timeAgo(iso) {
+  const secs = Math.floor((Date.now() - new Date(iso)) / 1000);
+  if (secs < 60) return `${secs}s ago`;
+  if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
+  if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`;
+  return `${Math.floor(secs / 86400)}d ago`;
 }
 
 const inputStyle = {

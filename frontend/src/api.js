@@ -29,3 +29,41 @@ export const fetchLangGraphContext = (stateFile, ollamaBaseUrl) => {
   if (ollamaBaseUrl) params.set("ollama_base_url", ollamaBaseUrl);
   return request(`${BASE}/langgraph/context?${params}`);
 };
+
+export const fetchLangfuseTraces = (limit = 20) =>
+  request(`${BASE}/langfuse/traces?limit=${limit}`);
+
+export const fetchLangfuseTrace = (traceId) =>
+  request(`${BASE}/langfuse/trace/${encodeURIComponent(traceId)}`);
+
+/**
+ * Open an SSE stream that fires onUpdate(data) each time state.json changes.
+ * Calls onDone(errorMsg?) when the stream closes (agent finished or error).
+ * Returns a stop() function to cancel early.
+ */
+export const watchLangGraph = (stateFile, ollamaBaseUrl, onUpdate, onDone) => {
+  const params = new URLSearchParams({ state_file: stateFile });
+  if (ollamaBaseUrl) params.set("ollama_base_url", ollamaBaseUrl);
+  const es = new EventSource(`${BASE}/langgraph/watch?${params}`);
+
+  es.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    if (data.error) {
+      es.close();
+      onDone?.(data.error);
+      return;
+    }
+    onUpdate(data);
+    if (!data.streaming) {
+      es.close();
+      onDone?.();
+    }
+  };
+
+  es.onerror = () => {
+    es.close();
+    onDone?.("Connection lost");
+  };
+
+  return () => es.close();
+};

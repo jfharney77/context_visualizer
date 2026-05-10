@@ -17,6 +17,13 @@ CONTEXT_WINDOW_DEFAULTS = {
     "phi3": 131_072,
     "phi3.5": 131_072,
     "gemma2": 8_192,
+    # Cerebras
+    "gpt-oss-120b": 128_000,
+    # OpenAI
+    "gpt-4o": 128_000,
+    "gpt-4o-mini": 128_000,
+    "gpt-4-turbo": 128_000,
+    "gpt-3.5-turbo": 16_385,
 }
 
 ROLE_COLORS = {
@@ -57,6 +64,7 @@ async def parse_langgraph_context(
         CONTEXT_WINDOW_DEFAULTS.get(model, 128_000),
     )
     messages = data.get("messages", [])
+    streaming = data.get("streaming", False)
 
     entries = []
     for i, msg in enumerate(messages):
@@ -118,4 +126,5 @@ async def parse_langgraph_context(
         "available_tokens": max(0, context_window - total),
         "counted_via": counted_via,
         "warning": None,
+        "streaming": streaming,
     }

@@ -37,6 +37,8 @@ CONTEXT_WINDOWS: dict[str, int] = {
     "gpt-4o-mini": 128_000,
     "gpt-4-turbo": 128_000,
     "gpt-3.5-turbo": 16_385,
+    # Cerebras
+    "gpt-oss-120b": 128_000,
     # Anthropic
     "claude-opus-4": 200_000,
     "claude-sonnet-4": 200_000,
@@ -80,6 +82,54 @@ def resolve_context_window(model: str, override: int | None = None) -> int:
     return CONTEXT_WINDOWS.get(bare, 128_000)
 
 
+def stream_and_export(
+    agent,
+    inputs: dict,
+    model: str,
+    output: str | Path = "state.json",
+    context_window: int | None = None,
+    tools: list[str] | None = None,
+    extra: dict | None = None,
+) -> dict:
+    """Run agent with streaming and always write state.json, even on crash.
+
+    Uses agent.stream(stream_mode='values') so the full message list is
+    captured after every node — export_state() runs in a finally block.
+
+    Intermediate writes include "streaming": true so the Context Visualizer
+    watch endpoint knows the run is still in progress.
+
+    Returns:
+        dict with 'messages' key, matching agent.invoke() output shape.
+    """
+    messages = []
+    base_extra = extra or {}
+    try:
+        for chunk in agent.stream(inputs, stream_mode="values"):
+            if "messages" in chunk:
+                messages = chunk["messages"]
+                export_state(
+                    messages,
+                    model=model,
+                    output=output,
+                    context_window=context_window,
+                    tools=tools,
+                    extra={**base_extra, "streaming": True},
+                    quiet=True,
+                )
+    finally:
+        if messages:
+            export_state(
+                messages,
+                model=model,
+                output=output,
+                context_window=context_window,
+                tools=tools,
+                extra={**base_extra, "streaming": False},
+            )
+    return {"messages": messages}
+
+
 def export_state(
     messages: list,
     model: str,
@@ -87,6 +137,7 @@ def export_state(
     context_window: int | None = None,
     tools: list[str] | None = None,
     extra: dict | None = None,
+    quiet: bool = False,
 ) -> Path:
     """Write a Context Visualizer–compatible state.json.
 
@@ -114,5 +165,6 @@ def export_state(
         state.update(extra)
 
     out.write_text(json.dumps(state, indent=2))
-    print(f"Context Visualizer state → {out.resolve()}")
+    if not quiet:
+        print(f"Context Visualizer state → {out.resolve()}")
     return out
