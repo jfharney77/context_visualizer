@@ -43,7 +43,9 @@ The Claude tab's "Conversation history" slice comes from
   - `history = max(0, measured − sum of all other slices)`.
   - The history slice is labelled "Conversation history", `is_estimated`
     is false only if every other slice was counted exactly (an estimated
-    file slice makes the difference an estimate too).
+    file slice makes the difference an estimate too). The system prompt slice
+    is a fixed estimate, so in practice the history slice is marked estimated
+    while the measured total itself is exact.
   - The slice carries `usage`: `{input_tokens, cache_creation_input_tokens,
     cache_read_input_tokens}` from that turn.
   - The response gains `measured_context_tokens` (the sum) and `cache`
