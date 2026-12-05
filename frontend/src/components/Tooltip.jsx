@@ -54,6 +54,14 @@ export default function Tooltip({ segment, anchorRect, total = 200_000 }) {
         <strong style={{ fontSize: 13 }}>{segment.label}</strong>
       </div>
       <div>Tokens: {segment.token_count.toLocaleString()} ({pct}%)</div>
+      {segment.usage && (
+        <div style={{ color: "#bbb" }}>
+          <div>Cache read: {segment.usage.cache_read_input_tokens.toLocaleString()}</div>
+          <div>Cache written: {segment.usage.cache_creation_input_tokens.toLocaleString()}</div>
+          <div>Uncached: {segment.usage.input_tokens.toLocaleString()}</div>
+          <div style={{ fontSize: 11, color: "#999" }}>(whole last-turn prompt, files included)</div>
+        </div>
+      )}
       {segment.char_count > 0 && (
         <div>Characters: {segment.char_count.toLocaleString()}</div>
       )}
