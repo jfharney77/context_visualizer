@@ -90,7 +90,7 @@ Segment order (matches injection order):
 5. **Local skills** (`<project>/.claude/skills/*/SKILL.md`) — color `#a23b72`
 6. **Local rules** (`<project>/.claude/rules/*.md`) — color `#f18f01`
 7. **Memory files** (`~/.claude/projects/<hash>/memory/*.md`) — color `#c73e1d`
-8. **Conversation history** — read last 8KB of most recent `.jsonl` in project dir, extract `usage.input_tokens` from last assistant turn; fallback to line count × 50; color `#5c4033`
+8. **Conversation history** — read last 8KB of most recent `.jsonl` in project dir; take the last main-thread assistant turn (skip `isSidechain` and zero-usage lines). Its measured context is `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` (Claude Code caches most of the prompt, so `input_tokens` alone is tiny). That figure already includes every file slice, so history = measured − sum of the other slices (never negative; warn if the files exceed it), and the bar total equals the measured context. Response adds `measured_context_tokens` and `cache` (the three fields). With no usage: fallback to line count × 50, added on top; color `#5c4033`
 
 **Project hash**: `/home/john/github/wikimania` → `-home-john-github-wikimania`  
 **Symlinks**: resolve with `os.path.realpath()` before reading; skip broken symlinks with a warning log  

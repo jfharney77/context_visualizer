@@ -157,20 +157,9 @@ async def parse_claude_context(project_path: str) -> dict:
                     "is_estimated": False,
                 })
 
-    # 8. Conversation history
+    # 8. Conversation history (computed after the file slices are counted)
     project_claude_dir = os.path.join(home, ".claude", "projects", project_hash)
-    history_tokens, history_estimated = _read_conversation_history(project_claude_dir)
-    if history_tokens > 0:
-        segments.append({
-            "id": "conversation_history",
-            "label": "Conversation history",
-            "category": "history",
-            "token_count": history_tokens,
-            "char_count": 0,
-            "file_path": None,
-            "color": "#5c4033",
-            "is_estimated": history_estimated,
-        })
+    history = _read_conversation_history(project_claude_dir)
 
     # Count tokens for all content-bearing segments concurrently
     content_segs = [s for s in segments if "_content" in s]
@@ -187,6 +176,46 @@ async def parse_claude_context(project_path: str) -> dict:
     for s in segments:
         s.pop("_content", None)
 
+    measured_context = None
+    cache = None
+    if history["usage"] is not None:
+        # The last turn's prompt already contains every file slice above, so
+        # history is what's left of it; adding the full figure would count
+        # those files twice.
+        cache = history["usage"]
+        measured_context = sum(cache.values())
+        others = sum(s["token_count"] for s in segments)
+        history_tokens = max(0, measured_context - others)
+        if measured_context < others:
+            warnings.append(
+                f"The files counted here ({others:,} tokens) add up to more than the "
+                f"last turn's measured context ({measured_context:,} tokens), so they "
+                "were probably edited after that turn; conversation history is shown as 0."
+            )
+        if history_tokens > 0:
+            segments.append({
+                "id": "conversation_history",
+                "label": "Conversation history",
+                "category": "history",
+                "token_count": history_tokens,
+                "char_count": 0,
+                "file_path": None,
+                "color": "#5c4033",
+                "is_estimated": any(s["is_estimated"] for s in segments),
+                "usage": cache,
+            })
+    elif history["tokens"] > 0:
+        segments.append({
+            "id": "conversation_history",
+            "label": "Conversation history",
+            "category": "history",
+            "token_count": history["tokens"],
+            "char_count": 0,
+            "file_path": None,
+            "color": "#5c4033",
+            "is_estimated": True,
+        })
+
     total = sum(s["token_count"] for s in segments)
     return {
         "tool": "claude",
@@ -196,6 +225,8 @@ async def parse_claude_context(project_path: str) -> dict:
         "total_counted_tokens": total,
         "available_tokens": max(0, CONTEXT_WINDOW - total),
         "counted_via": counted_via,
+        "measured_context_tokens": measured_context,
+        "cache": cache,
         "warning": "; ".join(warnings) if warnings else None,
     }
 
@@ -212,13 +243,36 @@ def _extract_skill_names(claude_md: str) -> list[str]:
     return re.findall(r'`~/.claude/skills/([^/`]+)/SKILL\.md`', claude_md)
 
 
-def _read_conversation_history(project_claude_dir: str) -> tuple[int, bool]:
+USAGE_FIELDS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+
+
+def _prompt_usage(obj: dict) -> dict | None:
+    """Prompt-side usage of one assistant line, or None if it has none.
+
+    Claude Code caches most of each prompt, so the prompt size is the sum of
+    uncached, cache-written and cache-read input tokens.
+    """
+    usage = obj.get("usage") or (obj.get("message") or {}).get("usage")
+    if not isinstance(usage, dict):
+        return None
+    fields = {k: int(usage.get(k) or 0) for k in USAGE_FIELDS}
+    return fields if sum(fields.values()) > 0 else None
+
+
+def _read_conversation_history(project_claude_dir: str) -> dict:
+    """Read the last main-thread turn's prompt usage from the newest session.
+
+    Returns {"usage": {...} or None, "tokens": int}. When usage is found,
+    "tokens" is the measured prompt size; otherwise it is a rough lines x 50
+    estimate of the history alone (0 when there is no session).
+    """
+    empty = {"usage": None, "tokens": 0}
     if not os.path.isdir(project_claude_dir):
-        return 0, True
+        return empty
 
     jsonl_files = glob.glob(os.path.join(project_claude_dir, "*.jsonl"))
     if not jsonl_files:
-        return 0, True
+        return empty
 
     latest = max(jsonl_files, key=os.path.getmtime)
     try:
@@ -235,18 +289,20 @@ def _read_conversation_history(project_claude_dir: str) -> tuple[int, bool]:
                 continue
             try:
                 obj = json.loads(line)
-                # Handle both {"type":"assistant",...} and {"role":"assistant",...} formats
-                role = obj.get("type") or obj.get("role")
-                if role == "assistant":
-                    usage = obj.get("usage") or obj.get("message", {}).get("usage", {})
-                    tokens = usage.get("input_tokens") if usage else None
-                    if tokens:
-                        return int(tokens), False
-            except (json.JSONDecodeError, AttributeError):
+            except json.JSONDecodeError:
                 continue
+            if not isinstance(obj, dict):
+                continue
+            # Handle both {"type":"assistant",...} and {"role":"assistant",...} formats
+            role = obj.get("type") or obj.get("role")
+            if role != "assistant" or obj.get("isSidechain"):
+                continue  # subagent turns have their own, separate context
+            usage = _prompt_usage(obj)
+            if usage:
+                return {"usage": usage, "tokens": sum(usage.values())}
 
         lines = [l for l in tail.strip().split("\n") if l.strip()]
-        return max(len(lines) * 50, 0), True
+        return {"usage": None, "tokens": len(lines) * 50}
     except Exception as e:
         logger.warning("Could not read conversation history from %s: %s", latest, e)
-        return 0, True
+        return empty

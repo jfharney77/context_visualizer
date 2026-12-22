@@ -465,6 +465,12 @@ function StatsRow({ data, liveTokenCount = 0 }) {
       <span>
         <strong>{used.toLocaleString()}</strong> / {total.toLocaleString()} tokens used (
         {((used / total) * 100).toFixed(1)}%)
+        {data.measured_context_tokens != null && data.cache && (
+          <span style={{ marginLeft: 8, color: "#888" }}>
+            measured from last turn,{" "}
+            {(data.cache.cache_read_input_tokens + data.cache.cache_creation_input_tokens).toLocaleString()} cached
+          </span>
+        )}
       </span>
       <span>
         {data.available_tokens.toLocaleString()} available
